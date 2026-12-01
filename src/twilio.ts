@@ -15,37 +15,59 @@ export interface StartCallOptions {
   timeLimitSeconds: number;
 }
 
-/** Ask Twilio to dial the number. Returns Twilio's Call SID. */
-export async function startCall(env: Env, o: StartCallOptions): Promise<string> {
-  const body = new URLSearchParams({
-    To: o.to,
-    From: env.TWILIO_FROM_NUMBER,
-    Url: o.answerUrl,
-    Method: "POST",
-    StatusCallback: o.statusUrl,
-    StatusCallbackMethod: "POST",
-    Timeout: "30",
-    TimeLimit: String(o.timeLimitSeconds),
-  });
-  for (const ev of ["initiated", "ringing", "answered", "completed"]) {
-    body.append("StatusCallbackEvent", ev);
-  }
+export interface StartedCall {
+  sid: string;
+  /** True when Twilio only accepted the basic fields (trial accounts): no status callbacks, time limit or recording. */
+  limited: boolean;
+}
+
+const TRIAL_LIMIT = /trial accounts have limited parameter|disallowed parameters/i;
+
+/**
+ * Ask Twilio to dial the number. Newer trial accounts reject optional fields, so on that specific
+ * error we retry with fewer fields, ending with the basic To/From/Url that every account accepts.
+ */
+export async function startCall(env: Env, o: StartCallOptions): Promise<StartedCall> {
+  const basic = { To: o.to, From: env.TWILIO_FROM_NUMBER, Url: o.answerUrl };
+  const withStatus = new URLSearchParams({ ...basic, StatusCallback: o.statusUrl });
+  for (const ev of ["initiated", "ringing", "answered", "completed"]) withStatus.append("StatusCallbackEvent", ev);
+  const full = new URLSearchParams(withStatus);
+  full.set("Timeout", "30");
+  full.set("TimeLimit", String(o.timeLimitSeconds));
   if (o.record) {
-    body.set("Record", "true");
-    body.set("RecordingChannels", "dual");
-    body.set("RecordingStatusCallback", o.recordingStatusUrl);
-    body.set("RecordingStatusCallbackMethod", "POST");
+    full.set("Record", "true");
+    full.set("RecordingChannels", "dual");
+    full.set("RecordingStatusCallback", o.recordingStatusUrl);
   }
-  const res = await fetch(`${API}/Accounts/${env.TWILIO_ACCOUNT_SID}/Calls.json`, {
-    method: "POST",
-    headers: { Authorization: authHeader(env), "Content-Type": "application/x-www-form-urlencoded" },
-    body,
+  const attempts: [URLSearchParams, boolean][] = [
+    [full, false],
+    [withStatus, true],
+    [new URLSearchParams(basic), true],
+  ];
+  let lastError = "";
+  for (const [body, limited] of attempts) {
+    const res = await fetch(`${API}/Accounts/${env.TWILIO_ACCOUNT_SID}/Calls.json`, {
+      method: "POST",
+      headers: { Authorization: authHeader(env), "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+    });
+    const data = (await res.json().catch(() => ({}))) as { sid?: string; message?: string; code?: number };
+    if (res.ok && data.sid) return { sid: data.sid, limited };
+    lastError = `${data.message ?? res.statusText}${data.code ? ` (code ${data.code})` : ""}`;
+    if (!TRIAL_LIMIT.test(data.message ?? "")) break;
+  }
+  throw new Error(`Twilio refused the call: ${lastError}`);
+}
+
+/** Current status of a call, straight from Twilio (used when Twilio can't send us status updates). */
+export async function getCallStatus(env: Env, callSid: string): Promise<{ status: string; duration: number | null } | null> {
+  const res = await fetch(`${API}/Accounts/${env.TWILIO_ACCOUNT_SID}/Calls/${callSid}.json`, {
+    headers: { Authorization: authHeader(env) },
+    signal: AbortSignal.timeout(6000),
   });
-  const data = (await res.json().catch(() => ({}))) as { sid?: string; message?: string; code?: number };
-  if (!res.ok || !data.sid) {
-    throw new Error(`Twilio refused the call: ${data.message ?? res.statusText}${data.code ? ` (code ${data.code})` : ""}`);
-  }
-  return data.sid;
+  if (!res.ok) return null;
+  const d = (await res.json().catch(() => ({}))) as { status?: string; duration?: string | null };
+  return d.status ? { status: d.status, duration: d.duration ? Number(d.duration) : null } : null;
 }
 
 /** Hang up (or cancel, if still ringing) a call. */

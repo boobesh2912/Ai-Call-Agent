@@ -6,6 +6,7 @@ import { FINAL_STATUSES, type CallRow, type CallStatus } from "./store";
 import {
   endCall,
   fetchRecording,
+  getCallStatus,
   startCall,
   twimlHangUp,
   twimlSpeakAndHangUp,
@@ -32,7 +33,48 @@ export default {
       return Response.json({ error: "Something went wrong on the server." }, { status: 500 });
     }
   },
+  // Every minute: keep call statuses right even if the dashboard is closed.
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    await syncActiveCalls(env, ctx);
+  },
 } satisfies ExportedHandler<Env>;
+
+const TWILIO_STATUS: Record<string, CallStatus> = {
+  queued: "queued",
+  initiated: "queued",
+  ringing: "ringing",
+  "in-progress": "in-progress",
+  completed: "completed",
+  busy: "busy",
+  "no-answer": "no-answer",
+  failed: "failed",
+  canceled: "canceled",
+};
+
+/**
+ * Ask Twilio for the status of unfinished calls. Needed on trial accounts, where Twilio
+ * does not send status updates; harmless (idempotent) otherwise.
+ */
+async function syncActiveCalls(env: Env, ctx: ExecutionContext): Promise<void> {
+  if (!env.TWILIO_ACCOUNT_SID || !env.TWILIO_AUTH_TOKEN) return;
+  const s = store(env);
+  const active = (await s.listCalls(50)).filter((c) => c.twilio_sid && !c.simulation && ["queued", "ringing", "in-progress"].includes(c.status));
+  await Promise.all(
+    active.slice(0, 5).map(async (c) => {
+      try {
+        const st = await getCallStatus(env, c.twilio_sid!);
+        const status = st && TWILIO_STATUS[st.status];
+        if (!status) return;
+        if (status === "in-progress") await s.markAnswered(c.id);
+        if (await s.applyStatus(c.id, status, st.duration, null)) {
+          if ((await s.getCall(c.id))?.answered_at) ctx.waitUntil(summarise(env, c.id));
+        }
+      } catch (err) {
+        console.error("Status sync failed", err);
+      }
+    }),
+  );
+}
 
 async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(req.url);
@@ -149,7 +191,10 @@ async function api(req: Request, env: Env, ctx: ExecutionContext, url: URL): Pro
     return Response.json(await s.listSuppression());
   }
 
-  if (path === "/api/calls" && method === "GET") return Response.json(await s.listCalls(200));
+  if (path === "/api/calls" && method === "GET") {
+    await syncActiveCalls(env, ctx);
+    return Response.json(await s.listCalls(200));
+  }
 
   if (path === "/api/calls/check" && method === "POST") {
     const f = (await req.json()) as CallForm;
@@ -180,7 +225,7 @@ async function api(req: Request, env: Env, ctx: ExecutionContext, url: URL): Pro
     // Prepare the opening line in Boo's voice while the phone rings.
     ctx.waitUntil(prepareAudio(env, `${id}-open`, id, openingLine(call)).catch(() => undefined));
     try {
-      const sid = await startCall(env, {
+      const started = await startCall(env, {
         to: phone,
         answerUrl: `${origin}/twilio/voice?c=${id}`,
         statusUrl: `${origin}/twilio/status?c=${id}`,
@@ -188,7 +233,8 @@ async function api(req: Request, env: Env, ctx: ExecutionContext, url: URL): Pro
         record: !!f.record,
         timeLimitSeconds: Number(env.MAX_CALL_SECONDS) || 300,
       });
-      await s.setTwilioSid(id, sid);
+      await s.setTwilioSid(id, started.sid);
+      if (started.limited && f.record) await s.noteError(id, "Recording isn't available on a Twilio trial account, so this call is not recorded.");
     } catch (err) {
       await s.failCall(id, (err as Error).message);
       return Response.json({ error: (err as Error).message, call: await s.getCall(id) }, { status: 502 });
@@ -204,7 +250,8 @@ async function api(req: Request, env: Env, ctx: ExecutionContext, url: URL): Pro
     if (!call) return Response.json({ error: "Call not found." }, { status: 404 });
 
     if (!action && method === "GET") {
-      return Response.json({ call, turns: await s.getTurns(id), lead: call.lead_json ? JSON.parse(call.lead_json) : null });
+      if (["queued", "ringing", "in-progress"].includes(call.status)) await syncActiveCalls(env, ctx);
+      return Response.json({ call: await s.getCall(id), turns: await s.getTurns(id), lead: call.lead_json ? JSON.parse(call.lead_json) : null });
     }
     if (action === "/end" && method === "POST") {
       if (FINAL_STATUSES.includes(call.status)) return Response.json(call);
@@ -406,6 +453,15 @@ async function twilioWebhook(req: Request, env: Env, ctx: ExecutionContext, url:
 
     case "/twilio/turn": {
       if (call.ending || FINAL_STATUSES.includes(call.status)) return twiml(twimlHangUp());
+      // Enforce the call length ourselves (trial accounts can't set Twilio's TimeLimit).
+      const maxSeconds = Number(env.MAX_CALL_SECONDS) || 150;
+      if (call.answered_at && Date.now() - Date.parse(call.answered_at) > (maxSeconds - 15) * 1000) {
+        if (params.SpeechResult) await s.addTurn(id, "caller", params.SpeechResult);
+        const bye = "I'm sorry, I have to wrap up now. Boo will follow up with you personally. Thank you, bye.";
+        await s.addTurn(id, "ai", bye);
+        await s.setEnding(id);
+        return twiml(twimlSpeakAndHangUp(await speechFor(env, url.origin, id, bye)));
+      }
       const { reply, action } = await callerTurn(env, call, params.SpeechResult ?? "");
       const speech = await speechFor(env, url.origin, id, reply);
       if (action === "continue") return twiml(twimlSpeakAndListen(speech, turnUrl, env.SPEECH_LANGUAGE));
@@ -414,18 +470,7 @@ async function twilioWebhook(req: Request, env: Env, ctx: ExecutionContext, url:
     }
 
     case "/twilio/status": {
-      const map: Record<string, CallStatus> = {
-        queued: "queued",
-        initiated: "queued",
-        ringing: "ringing",
-        "in-progress": "in-progress",
-        completed: "completed",
-        busy: "busy",
-        "no-answer": "no-answer",
-        failed: "failed",
-        canceled: "canceled",
-      };
-      const status = map[params.CallStatus ?? ""];
+      const status = TWILIO_STATUS[params.CallStatus ?? ""];
       if (!status) return new Response("ok");
       const duration = params.CallDuration ? Number(params.CallDuration) : null;
       const errorText = params.ErrorCode ? `Twilio error ${params.ErrorCode}${params.ErrorMessage ? `: ${params.ErrorMessage}` : ""}` : null;

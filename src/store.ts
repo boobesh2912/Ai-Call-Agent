@@ -308,6 +308,10 @@ export class Store extends DurableObject<Env> {
     return true;
   }
 
+  noteError(id: string, message: string) {
+    this.sql.exec("UPDATE calls SET error = ? WHERE id = ?", message, id);
+  }
+
   setEnding(id: string) {
     this.sql.exec("UPDATE calls SET ending = 1 WHERE id = ?", id);
   }

@@ -4,6 +4,8 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "observability": { "enabled": true },
+  // Every minute: refresh the status of unfinished calls (trial accounts get no status webhooks).
+  "triggers": { "crons": ["* * * * *"] },
 
   // One SQLite-backed Durable Object holds all calls, transcripts, audio and the
   // do-not-call list. Works on the Workers Free plan and needs no database ID.
