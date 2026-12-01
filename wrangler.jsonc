@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "garitech-ai-caller",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+
+  // One SQLite-backed Durable Object holds all calls, transcripts, audio and the
+  // do-not-call list. Works on the Workers Free plan and needs no database ID.
+  "durable_objects": {
+    "bindings": [{ "name": "STORE", "class_name": "Store" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }],
+
+  // Non-secret settings. Secrets (API keys, passwords) are NOT here — add them in
+  // Cloudflare: Workers & Pages → garitech-ai-caller → Settings → Variables and Secrets.
+  "vars": {
+    "OPENROUTER_MODEL": "google/gemini-2.5-flash",
+    "OPENROUTER_FALLBACK_MODEL": "openai/gpt-4o-mini",
+    "FISH_MODEL": "s2.1-pro-free",
+    "FISH_VOICE_ID": "187bde6573874285861536f026464ca3",
+    "FALLBACK_VOICE": "Polly.Raveena",
+    "SPEECH_LANGUAGE": "en-IN",
+    "DAILY_CALL_LIMIT": "20",
+    "MAX_CALL_SECONDS": "300"
+  }
+}
