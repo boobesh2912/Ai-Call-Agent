@@ -45,14 +45,18 @@ export async function systemCheck(env: Env): Promise<Check[]> {
           detail: owned ? `${from} belongs to this account` : `TWILIO_FROM_NUMBER (${from || "empty"}) is not a number on this account. Use +1… format.`,
         });
 
+        const trial = acct.data.type === "Trial";
         const geo = await getJson("https://voice.twilio.com/v1/DialingPermissions/Countries/IN", twilioAuth(env));
         const india = geo.ok && geo.data.low_risk_numbers_enabled === true;
         checks.push({
-          name: "Twilio: calls to India allowed",
-          ok: india,
+          name: "Twilio: calls to India",
+          // Trial accounts can't change Geo Permissions; they may call their sign-up country only.
+          ok: india || trial,
           detail: india
             ? "India is enabled in Geo Permissions"
-            : "India is NOT enabled. Twilio console → Voice → Settings → Geo permissions → Asia → tick India → Save.",
+            : trial
+              ? "Trial account: calls are allowed to your sign-up country only. If you signed up with a +91 number, India works (Geo Permissions can only be changed after upgrading)."
+              : "India is NOT enabled. Twilio console → search “Geo permissions” → Asia → tick India → Save.",
         });
 
         const ids = await getJson(`${base}/OutgoingCallerIds.json?PageSize=50`, twilioAuth(env));

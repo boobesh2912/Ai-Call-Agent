@@ -29,15 +29,17 @@ You already have a trial account and two verified numbers.
    - Type **Verified Caller IDs** in the search bar at the top of the console and open it.
    - Click **Add a new Caller ID**, enter the number with +91, choose **Call** or **Text**, and type
      the code they receive.
-4. **Allow calls to India:**
-   - Type **Geo permissions** in the top search bar and open **Voice Geographic Permissions**.
-   - Under **Asia**, tick **India**, then click **Save**.
-5. **Copy 3 values** into a notepad on your computer, not into any chat:
-   - **Account SID**: starts with `AC…`, shown on the console home page.
-   - **Auth Token**: on the console home page, click **Show**.
-   - **Your Twilio phone number**: under Phone Numbers → Manage → Active numbers, in `+1…` format.
+4. **Calls to India.** On a trial you **cannot** open Geo Permissions (Twilio asks you to upgrade).
+   That's fine: trial accounts can already call their sign-up country. If you signed up with your +91
+   number, skip this step and **do not upgrade**.
+5. **Copy 3 values** into a notepad on your computer, not into any chat. Go to the console home page
+   (click the Twilio logo, top left) and scroll down to the **Account Info** box:
+   - **Account SID**: starts with `AC…`. Click the copy icon.
+   - **Auth Token**: hidden as dots. Click **Show** (or the copy icon).
+   - **My Twilio phone number**: in `+1…` format. If it's empty, click **Get phone number** in that
+     box first. It's free on the trial.
 
-✅ Done when your friends' numbers are listed under Verified Caller IDs and India is ticked.
+✅ Done when your friends' numbers are listed under Verified Caller IDs and you have the 3 values.
 
 On the trial, each call starts with a short Twilio "trial account" message. The person presses any
 key, then AI Boo speaks.
@@ -99,7 +101,7 @@ on this page and use a new one. The voice model ID can be public; the API key ca
 1. Open **Settings → Run system check** and wait up to 30 seconds. Every row should be ✓:
    - Twilio login
    - Twilio caller number
-   - **Twilio: calls to India allowed** (if ✗, go back to step 1.4)
+   - Twilio: calls to India
    - Twilio verified numbers
    - OpenRouter AI
    - **Fish Audio voice**: press ▶ and you should hear **your** voice say "Hi Boobesh, this is AI Boo…"
@@ -127,7 +129,7 @@ Then call your friends. They must be verified in step 1.3.
 
 | What you see | Fix |
 | --- | --- |
-| Call fails with "permission to call +91…" | Step 1.4 (Geo permissions, India) |
+| Call fails with "permission to call +91…" | Your Twilio sign-up number wasn't Indian. Trial calls only go to the sign-up country. |
 | Call fails with "unverified number" | Step 1.3 (verify that number) |
 | AI Boo says "I'm having a technical problem" | Free AI limit reached for today (resets 5:30 am IST) or OpenRouter key wrong. Run System check. |
 | Voice sounds like a different woman's voice | Fish failed and the backup voice was used. Run System check; check `FISH_API_KEY`. |
