@@ -59,7 +59,8 @@ describe("brain helpers", () => {
   it("parses model JSON, including fenced output", () => {
     expect(parseDecision('```json\n{"reply":"Sure, **great**!","action":"end"}\n```')).toEqual({ reply: "Sure, great!", action: "end" });
     expect(parseDecision('{"reply":"Okay","action":"weird"}')).toEqual({ reply: "Okay", action: "continue" });
-    expect(parseDecision("no json here")).toBeNull();
+    expect(parseDecision("Sure, happy to help.")).toEqual({ reply: "Sure, happy to help.", action: "continue" });
+    expect(parseDecision('{"reply": broken')).toBeNull();
     expect(parseDecision('{"reply":""}')).toBeNull();
     expect(parseJsonObject("[1,2]")).toBeNull();
   });

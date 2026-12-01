@@ -1,4 +1,4 @@
-import { decideNextTurn, isOptOut, openingLine, type Action } from "./brain";
+import { decideNextTurn, isOptOut, openingLine, resolveModels, type Action } from "./brain";
 import { store, type Env } from "./env";
 import type { CallRow, Turn } from "./store";
 import { fishTts } from "./voice";
@@ -78,7 +78,8 @@ export async function systemCheck(env: Env): Promise<Check[]> {
         { role: "ai", text: openingLine({ name: "Test", record: 0 }), at: "" },
         { role: "caller", text: "Yes, I can talk. What is this about?", at: "" },
       ]);
-      checks.push({ name: "OpenRouter AI", ok: true, detail: `Replied in ${Date.now() - t0} ms: “${d.reply}”` });
+      const models = await resolveModels(env);
+      checks.push({ name: "OpenRouter AI", ok: true, detail: `Models: ${models.join(", ")}. Replied in ${Date.now() - t0} ms: “${d.reply}”` });
     } catch (err) {
       checks.push({ name: "OpenRouter AI", ok: false, detail: (err as Error).message });
     }

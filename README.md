@@ -18,8 +18,9 @@ Dashboard (browser) ──► Cloudflare Worker ──► Twilio dials the phone
 ```
 
 - **Twilio** places the call, turns the caller's speech into text, and plays our audio.
-- **OpenRouter** writes AI Boo's next sentence (default model `google/gemini-2.5-flash`, with
-  `openai/gpt-4o-mini` as the fallback; change these in `wrangler.jsonc`).
+- **OpenRouter** writes AI Boo's next sentence. With `OPENROUTER_MODEL = "auto-free"` (the default),
+  the app picks the best currently-free models (ids ending `:free`), so the AI costs ₹0. To use a
+  paid model instead, put its id in `wrangler.jsonc`.
 - **Fish Audio** speaks each reply in voice `187bde6573874285861536f026464ca3`. If Fish fails, that
   sentence is spoken in Twilio's built-in Indian English voice, so the call does not drop.
 - **Cloudflare Worker + Durable Object (SQLite)** host the dashboard, handle the Twilio webhooks, and
@@ -36,8 +37,9 @@ starts speaking, AI Boo stops and listens.
 - If someone says "don't call me again" (or something similar), the call ends and their number goes on the
   **do-not-call list**. A simple rule catches this, so it works even when the AI is down. Numbers on
   that list can never be dialled, and the app has no way to remove them.
-- Daily limit on real calls (`DAILY_CALL_LIMIT`, default 20). Each call is capped at
-  `MAX_CALL_SECONDS` (default 300).
+- Daily limit on real calls (`DAILY_CALL_LIMIT`, default 5, which fits OpenRouter's free 50 AI
+  requests a day). Each call is capped at `MAX_CALL_SECONDS` (default 150), so 30 calls fit in
+  Twilio's 75 free trial minutes.
 - Kill switch: **Settings → Real phone calls allowed**.
 - AI Boo only states the facts on **Settings → What AI Boo may say**. It never quotes a price unless
   you add one there.
@@ -46,6 +48,8 @@ starts speaking, AI Boo stops and listens.
   secrets and never reach the browser.
 
 ## Setup (one time)
+
+For a slower, click-by-click version, see **SETUP.md**.
 
 ### 1. Twilio
 1. In the Twilio console, go to **Phone Numbers → Verified Caller IDs** and verify each mobile you will

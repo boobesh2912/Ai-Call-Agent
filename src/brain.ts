@@ -60,11 +60,38 @@ How to run the call:
 9. If you did not understand them, politely ask them to repeat.
 10. If they speak Tamil or Tanglish: reply in simple English, and say Boo can follow up in Tamil if they prefer.
 11. Never quote prices, invent services, clients, results or discounts. Never say a meeting is booked; say Boo will confirm the time.
-12. Keep the whole call short. Once you have what Boo needs, thank them and end.
+12. Keep the whole call under 2 minutes. Once you have what Boo needs, thank them and end.
 
 Respond ONLY with a JSON object, no other text:
 {"reply": "<what you say next>", "action": "continue" | "end" | "do_not_call"}
 Use "end" when your reply is the closing goodbye. Use "do_not_call" when they asked not to be called again (your reply is the goodbye).`;
+}
+
+// ---- Model choice ----
+// OPENROUTER_MODEL = "auto-free" picks currently-free OpenRouter models (ids ending ":free"),
+// so the AI costs ₹0. Free models allow ~50 requests/day on accounts that never bought credit.
+const PREFERRED = ["gemini", "llama-3.3-70b", "gpt-oss", "deepseek", "qwen", "mistral", "llama"];
+let freeCache: { at: number; ids: string[] } | null = null;
+
+export async function resolveModels(env: Env): Promise<string[]> {
+  const configured = [env.OPENROUTER_MODEL, env.OPENROUTER_FALLBACK_MODEL].filter((m) => m && m !== "auto-free");
+  if (env.OPENROUTER_MODEL !== "auto-free") return configured;
+  if (freeCache && Date.now() - freeCache.at < 6 * 3600 * 1000) return freeCache.ids;
+  const res = await fetch("https://openrouter.ai/api/v1/models", { signal: AbortSignal.timeout(6000) });
+  const data = (await res.json().catch(() => ({}))) as {
+    data?: { id: string; context_length?: number; pricing?: { prompt?: string; completion?: string } }[];
+  };
+  const free = (data.data ?? []).filter(
+    (m) => m.id.endsWith(":free") && Number(m.pricing?.prompt ?? 1) === 0 && Number(m.pricing?.completion ?? 1) === 0 && (m.context_length ?? 0) >= 8000,
+  );
+  const rank = (id: string) => {
+    const i = PREFERRED.findIndex((k) => id.toLowerCase().includes(k));
+    return i < 0 ? PREFERRED.length : i;
+  };
+  const ids = free.map((m) => m.id).sort((a, b) => rank(a) - rank(b)).slice(0, 3);
+  if (!ids.length) throw new Error("No free models found on OpenRouter right now — set OPENROUTER_MODEL to a specific model.");
+  freeCache = { at: Date.now(), ids };
+  return ids;
 }
 
 interface ChatMessage {
@@ -81,12 +108,11 @@ async function chat(env: Env, messages: ChatMessage[], maxTokens: number, timeou
       "X-Title": "Gari Tech AI Boo",
     },
     body: JSON.stringify({
-      // OpenRouter tries these in order if one is down.
-      models: [env.OPENROUTER_MODEL, env.OPENROUTER_FALLBACK_MODEL].filter(Boolean),
+      // OpenRouter tries these in order if one is busy or down.
+      models: await resolveModels(env),
       messages,
       temperature: 0.4,
       max_tokens: maxTokens,
-      response_format: { type: "json_object" },
     }),
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -124,7 +150,12 @@ export function cleanSpeech(text: string): string {
 
 export function parseDecision(raw: string): TurnDecision | null {
   const obj = parseJsonObject(raw);
-  if (!obj || typeof obj.reply !== "string" || !obj.reply.trim()) return null;
+  if (!obj) {
+    // Some free models ignore the JSON instruction; speak their plain text instead of failing.
+    const text = cleanSpeech(raw.replace(/```\w*/g, ""));
+    return text && !text.includes("{") ? { reply: text, action: "continue" } : null;
+  }
+  if (typeof obj.reply !== "string" || !obj.reply.trim()) return null;
   const action: Action = obj.action === "end" || obj.action === "do_not_call" ? obj.action : "continue";
   return { reply: cleanSpeech(obj.reply), action };
 }
@@ -145,7 +176,7 @@ export async function decideNextTurn(env: Env, call: CallRow, knowledge: string,
         : { role: "user", content: t.text },
     );
   }
-  const raw = await chat(env, messages, 220, 8000);
+  const raw = await chat(env, messages, 220, 9000);
   const d = parseDecision(raw);
   if (!d) throw new Error("Model reply was not valid JSON");
   return d;

@@ -127,7 +127,7 @@ async function api(req: Request, env: Env, ctx: ExecutionContext, url: URL): Pro
       missingSecrets: missingSecrets(env),
       dailyLimit: Number(env.DAILY_CALL_LIMIT) || 20,
       callerId: env.TWILIO_FROM_NUMBER || null,
-      model: env.OPENROUTER_MODEL,
+      model: env.OPENROUTER_MODEL === "auto-free" ? "auto-free (best free OpenRouter models)" : env.OPENROUTER_MODEL,
     });
   }
 
