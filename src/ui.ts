@@ -198,6 +198,9 @@ dialog .inner{padding:20px}
       <h2>Kill switch</h2>
       <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="liveToggle" style="width:auto"> Real phone calls allowed</label>
       <p class="muted" style="font-size:13px">Untick to block every real call immediately. Test chat still works.</p>
+      <h3>Voice on phone calls</h3>
+      <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="radio" name="phoneVoice" value="fish" style="width:auto"> Boo's Fish Audio voice</label>
+      <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="radio" name="phoneVoice" value="twilio" style="width:auto"> Twilio's built-in voice (for troubleshooting)</label>
     </div>
     <div class="card">
       <h2>What AI Boo may say about Gari Tech</h2>
@@ -413,6 +416,7 @@ $("#runConv").onclick = () => runChecks("/api/selftest/conversations", $("#runCo
 // ---- Settings ----
 function renderSettings() {
   $("#knowledge").value = state.settings.knowledge; $("#liveToggle").checked = state.settings.liveCallsEnabled;
+  document.querySelectorAll('input[name=phoneVoice]').forEach((r) => { r.checked = r.value === state.settings.phoneVoice; r.onchange = async () => { state.settings = await api("/api/settings", {body:{phoneVoice:r.value}}); }; });
   const rows = [["Caller ID (Twilio)", state.callerId || "not set"],["AI model (OpenRouter)", state.model],["Daily real-call limit", state.dailyLimit],["Missing secrets", state.missingSecrets.join(", ") || "none"]];
   $("#setupKv").innerHTML = rows.map(([k,v]) => '<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join("");
 }

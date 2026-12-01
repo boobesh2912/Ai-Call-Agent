@@ -138,7 +138,9 @@ export type Speech = { audioUrl: string } | { text: string; voice: string; langu
 
 function speak(s: Speech): string {
   if ("audioUrl" in s) return `<Play>${xml(s.audioUrl)}</Play>`;
-  return `<Say voice="${xml(s.voice)}" language="${xml(s.language)}">${xml(s.text)}</Say>`;
+  // Empty voice = Twilio's default voice (safest on trial accounts).
+  const voice = s.voice ? ` voice="${xml(s.voice)}"` : "";
+  return `<Say${voice} language="${xml(s.language)}">${xml(s.text)}</Say>`;
 }
 
 /** Speak, then listen for the reply (caller can talk over AI Boo to interrupt). */
@@ -149,8 +151,6 @@ export function twimlSpeakAndListen(s: Speech, turnUrl: string, language: string
     `speechTimeout="auto" timeout="6" actionOnEmptyResult="true">` +
     speak(s) +
     `</Gather>` +
-    // Only reached if Gather somehow returns without calling the action URL.
-    `<Redirect method="POST">${xml(turnUrl)}</Redirect>` +
     `</Response>`
   );
 }

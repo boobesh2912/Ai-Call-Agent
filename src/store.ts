@@ -143,20 +143,22 @@ export class Store extends DurableObject<Env> {
 
   // ---------- settings ----------
 
-  getSettings(): { knowledge: string; liveCallsEnabled: boolean } {
+  getSettings(): { knowledge: string; liveCallsEnabled: boolean; phoneVoice: "fish" | "twilio" } {
     const rows = this.sql.exec<{ key: string; value: string }>("SELECT key, value FROM settings").toArray();
     const m = new Map(rows.map((r) => [r.key, r.value]));
     return {
       knowledge: m.get("knowledge") ?? DEFAULT_KNOWLEDGE,
       liveCallsEnabled: (m.get("live_calls_enabled") ?? "1") === "1",
+      phoneVoice: m.get("phone_voice") === "twilio" ? "twilio" : "fish",
     };
   }
 
-  saveSettings(s: { knowledge?: string; liveCallsEnabled?: boolean }) {
+  saveSettings(s: { knowledge?: string; liveCallsEnabled?: boolean; phoneVoice?: "fish" | "twilio" }) {
     const put = (k: string, v: string) =>
       this.sql.exec("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", k, v);
     if (s.knowledge !== undefined) put("knowledge", s.knowledge);
     if (s.liveCallsEnabled !== undefined) put("live_calls_enabled", s.liveCallsEnabled ? "1" : "0");
+    if (s.phoneVoice !== undefined) put("phone_voice", s.phoneVoice === "twilio" ? "twilio" : "fish");
     return this.getSettings();
   }
 

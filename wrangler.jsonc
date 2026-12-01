@@ -21,7 +21,7 @@
     "OPENROUTER_FALLBACK_MODEL": "",
     "FISH_MODEL": "s2.1-pro-free",
     "FISH_VOICE_ID": "187bde6573874285861536f026464ca3",
-    "FALLBACK_VOICE": "Polly.Raveena",
+    "FALLBACK_VOICE": "",
     "SPEECH_LANGUAGE": "en-IN",
     "DAILY_CALL_LIMIT": "5",
     "MAX_CALL_SECONDS": "150"

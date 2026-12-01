@@ -177,9 +177,9 @@ async function api(req: Request, env: Env, ctx: ExecutionContext, url: URL): Pro
   if (path === "/api/selftest/conversations" && method === "POST") return Response.json(await conversationTests(env));
 
   if (path === "/api/settings" && method === "POST") {
-    const b = (await req.json()) as { knowledge?: string; liveCallsEnabled?: boolean };
+    const b = (await req.json()) as { knowledge?: string; liveCallsEnabled?: boolean; phoneVoice?: "fish" | "twilio" };
     const knowledge = typeof b.knowledge === "string" ? b.knowledge.slice(0, 8000) : undefined;
-    return Response.json(await s.saveSettings({ knowledge, liveCallsEnabled: b.liveCallsEnabled }));
+    return Response.json(await s.saveSettings({ knowledge, liveCallsEnabled: b.liveCallsEnabled, phoneVoice: b.phoneVoice }));
   }
 
   if (path === "/api/suppression" && method === "GET") return Response.json(await s.listSuppression());
@@ -391,6 +391,9 @@ async function prepareAudio(env: Env, audioId: string, callId: string, text: str
 
 /** Boo's voice via Fish Audio; if that fails, Twilio's built-in voice so the call carries on. */
 async function speechFor(env: Env, origin: string, callId: string, text: string): Promise<Speech> {
+  if ((await store(env).getSettings()).phoneVoice === "twilio") {
+    return { text: cleanSpeech(text), voice: env.FALLBACK_VOICE, language: env.SPEECH_LANGUAGE };
+  }
   const audioId = crypto.randomUUID();
   try {
     // Twilio waits at most 15 s for our reply: AI (≤7 s) + voice (≤6.5 s).
@@ -474,7 +477,7 @@ async function handleTwilio(
       await s.markAnswered(id);
       const text = openingLine(call);
       await s.addTurn(id, "ai", text);
-      const pre = await s.getAudio(`${id}-open`);
+      const pre = (await s.getSettings()).phoneVoice === "fish" ? await s.getAudio(`${id}-open`) : null;
       const speech: Speech = pre ? { audioUrl: `${url.origin}/audio/${id}-open.mp3` } : await speechFor(env, url.origin, id, text);
       return twiml(twimlSpeakAndListen(speech, turnUrl, env.SPEECH_LANGUAGE));
     }
