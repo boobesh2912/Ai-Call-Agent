@@ -336,8 +336,8 @@ async function callerTurn(env: Env, call: CallRow, heard: string): Promise<{ rep
   return { reply, action };
 }
 
-async function prepareAudio(env: Env, audioId: string, callId: string, text: string): Promise<void> {
-  const bytes = await fishTts(env, text);
+async function prepareAudio(env: Env, audioId: string, callId: string, text: string, timeoutMs = 9000): Promise<void> {
+  const bytes = await fishTts(env, text, timeoutMs);
   await store(env).putAudio(audioId, callId, bytes);
 }
 
@@ -345,7 +345,8 @@ async function prepareAudio(env: Env, audioId: string, callId: string, text: str
 async function speechFor(env: Env, origin: string, callId: string, text: string): Promise<Speech> {
   const audioId = crypto.randomUUID();
   try {
-    await prepareAudio(env, audioId, callId, text);
+    // Twilio waits at most 15 s for our reply: AI (≤7 s) + voice (≤6.5 s).
+    await prepareAudio(env, audioId, callId, text, 6500);
     return { audioUrl: `${origin}/audio/${audioId}.mp3` };
   } catch (err) {
     console.error("Fish TTS failed, using fallback voice", err);

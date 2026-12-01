@@ -396,14 +396,14 @@ $("#dncForm").onsubmit = async (e) => {
 
 // ---- System check ----
 function checkRow(c) {
-  return '<div class="note '+(c.ok ? "ok" : "bad")+'"><b>'+(c.ok ? "✓ " : "✗ ")+esc(c.name)+'</b><br>'+esc(c.detail)
+  return '<div class="note '+(c.warn ? "warn" : c.ok ? "ok" : "bad")+'"><b>'+(c.warn ? "⚠ " : c.ok ? "✓ " : "✗ ")+esc(c.name)+'</b><br>'+esc(c.detail)
     +(c.audioUrl ? '<br><audio controls src="'+esc(c.audioUrl)+'" style="width:100%;margin-top:6px"></audio>' : '')
     +(c.transcript ? '<details style="margin-top:6px"><summary>Transcript</summary>'+c.transcript.map((t) => '<div><b>'+(t.role === "ai" ? "AI Boo" : "Caller")+':</b> '+esc(t.text)+'</div>').join("")+'</details>' : '')+'</div>';
 }
 async function runChecks(path, btn, label) {
   btn.disabled = true; $("#checkResults").innerHTML = '<p class="muted">'+label+'</p>';
-  try { const r = await api(path, {body:{}}); const pass = r.filter((c) => c.ok).length;
-    $("#checkResults").innerHTML = '<p><b>'+pass+' / '+r.length+' passed</b></p>' + r.map(checkRow).join(""); }
+  try { const r = await api(path, {body:{}}); const pass = r.filter((c) => c.ok).length, warns = r.filter((c) => c.warn).length;
+    $("#checkResults").innerHTML = '<p><b>'+pass+' / '+r.length+' passed</b>'+(warns ? ' ('+warns+' to confirm with a real call)' : '')+'</p>' + r.map(checkRow).join(""); }
   catch (e) { $("#checkResults").innerHTML = '<div class="note bad">'+esc(e.message)+'</div>'; }
   btn.disabled = false;
 }

@@ -70,7 +70,9 @@ Use "end" when your reply is the closing goodbye. Use "do_not_call" when they as
 // ---- Model choice ----
 // OPENROUTER_MODEL = "auto-free" picks currently-free OpenRouter models (ids ending ":free"),
 // so the AI costs ₹0. Free models allow ~50 requests/day on accounts that never bought credit.
-const PREFERRED = ["gemini", "llama-3.3-70b", "gpt-oss", "deepseek", "qwen", "mistral", "llama"];
+// Fast, direct-answer models first; "thinking" models last (slower on a live call).
+const PREFERRED = ["gemini", "llama-3.3-70b", "llama-4", "mistral-small", "gemma", "qwen", "mistral", "llama", "deepseek-chat", "deepseek-v3"];
+const THINKING = /r1|think|reason|gpt-oss|qwq/i;
 let freeCache: { at: number; ids: string[] } | null = null;
 
 export async function resolveModels(env: Env): Promise<string[]> {
@@ -86,9 +88,9 @@ export async function resolveModels(env: Env): Promise<string[]> {
   );
   const rank = (id: string) => {
     const i = PREFERRED.findIndex((k) => id.toLowerCase().includes(k));
-    return i < 0 ? PREFERRED.length : i;
+    return (i < 0 ? PREFERRED.length : i) + (THINKING.test(id) ? 100 : 0);
   };
-  const ids = free.map((m) => m.id).sort((a, b) => rank(a) - rank(b)).slice(0, 3);
+  const ids = free.map((m) => m.id).sort((a, b) => rank(a) - rank(b)).slice(0, 4);
   if (!ids.length) throw new Error("No free models found on OpenRouter right now — set OPENROUTER_MODEL to a specific model.");
   freeCache = { at: Date.now(), ids };
   return ids;
@@ -100,29 +102,46 @@ interface ChatMessage {
 }
 
 async function chat(env: Env, messages: ChatMessage[], maxTokens: number, timeoutMs: number): Promise<string> {
-  const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
-      "Content-Type": "application/json",
-      "X-Title": "Gari Tech AI Boo",
-    },
-    body: JSON.stringify({
-      // OpenRouter tries these in order if one is busy or down.
-      models: await resolveModels(env),
-      messages,
-      temperature: 0.4,
-      max_tokens: maxTokens,
-    }),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  const data = (await res.json().catch(() => ({}))) as {
-    choices?: { message?: { content?: string } }[];
-    error?: { message?: string };
-  };
-  const content = data.choices?.[0]?.message?.content;
-  if (!res.ok || !content) throw new Error(`OpenRouter error: ${data.error?.message ?? res.status}`);
-  return content;
+  const deadline = Date.now() + timeoutMs;
+  const models = await resolveModels(env);
+  const problems: string[] = [];
+  // Try each model in turn until one gives a non-empty answer within the time budget.
+  for (const model of models) {
+    const left = deadline - Date.now();
+    if (left < 1500) break;
+    try {
+      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
+          "Content-Type": "application/json",
+          "X-Title": "Gari Tech AI Boo",
+        },
+        body: JSON.stringify({
+          model,
+          messages,
+          temperature: 0.4,
+          // Headroom for "thinking" models, which spend tokens before answering.
+          max_tokens: maxTokens + 800,
+          reasoning: { effort: "low", exclude: true },
+        }),
+        signal: AbortSignal.timeout(left),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        choices?: { message?: { content?: string | null }; finish_reason?: string; error?: { message?: string } }[];
+        error?: { message?: string };
+      };
+      const choice = data.choices?.[0];
+      const content = choice?.message?.content?.trim();
+      if (res.ok && content) return content;
+      problems.push(
+        `${model}: ${data.error?.message ?? choice?.error?.message ?? (res.ok ? `empty reply (${choice?.finish_reason ?? "no choices"})` : `HTTP ${res.status}`)}`,
+      );
+    } catch (err) {
+      problems.push(`${model}: ${(err as Error).name === "TimeoutError" ? "too slow" : (err as Error).message}`);
+    }
+  }
+  throw new Error(`OpenRouter: ${problems.join(" | ") || "no time left"}`);
 }
 
 /** Pull the first JSON object out of a model reply (models sometimes wrap it in ``` fences). */
@@ -176,7 +195,7 @@ export async function decideNextTurn(env: Env, call: CallRow, knowledge: string,
         : { role: "user", content: t.text },
     );
   }
-  const raw = await chat(env, messages, 220, 9000);
+  const raw = await chat(env, messages, 220, 7000);
   const d = parseDecision(raw);
   if (!d) throw new Error("Model reply was not valid JSON");
   return d;

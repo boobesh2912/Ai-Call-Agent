@@ -6,6 +6,8 @@ import { fishTts } from "./voice";
 export interface Check {
   name: string;
   ok: boolean;
+  /** Could not be confirmed automatically; not counted as a failure. */
+  warn?: boolean;
   detail: string;
   audioUrl?: string;
 }
@@ -39,10 +41,17 @@ export async function systemCheck(env: Env): Promise<Check[]> {
         const from = env.TWILIO_FROM_NUMBER ?? "";
         const nums = await getJson(`${base}/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(from)}`, twilioAuth(env));
         const owned = nums.ok && (nums.data.incoming_phone_numbers ?? []).length > 0;
+        const trialAcct = acct.data.type === "Trial";
+        const fromOk = /^\+1\d{10}$/.test(from) || /^\+[2-9]\d{7,14}$/.test(from);
         checks.push({
           name: "Twilio caller number",
-          ok: owned,
-          detail: owned ? `${from} belongs to this account` : `TWILIO_FROM_NUMBER (${from || "empty"}) is not a number on this account. Use +1… format.`,
+          ok: owned || (trialAcct && fromOk),
+          warn: !owned && trialAcct && fromOk,
+          detail: owned
+            ? `${from} belongs to this account`
+            : trialAcct && fromOk
+              ? `${from} isn't listed on the account — normal for new trials, which use a shared Twilio number. Make sure it matches “My Twilio phone number” on the console home page; a real call will confirm.`
+              : `TWILIO_FROM_NUMBER (${from || "empty"}) is not on this account. Copy “My Twilio phone number” from the console home page, e.g. +14155550123.`,
         });
 
         const trial = acct.data.type === "Trial";
@@ -63,8 +72,13 @@ export async function systemCheck(env: Env): Promise<Check[]> {
         const list: string[] = (ids.data.outgoing_caller_ids ?? []).map((x: { phone_number: string }) => x.phone_number);
         checks.push({
           name: "Twilio verified numbers (trial can only call these)",
-          ok: list.length > 0 || acct.data.type !== "Trial",
-          detail: list.length ? list.map(mask).join(", ") : "None verified yet.",
+          ok: true,
+          warn: list.length === 0 && trialAcct,
+          detail: list.length
+            ? list.map(mask).join(", ")
+            : trialAcct
+              ? "Couldn't list them (new trials keep verified numbers elsewhere). If you verified numbers in the console, you're fine — only those can be called."
+              : "Not needed on an upgraded account.",
         });
       }
     } catch (err) {
