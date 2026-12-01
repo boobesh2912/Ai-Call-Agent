@@ -1,4 +1,4 @@
-import { isLoggedIn, login, logout } from "./auth";
+import { callKey, isLoggedIn, login, logout } from "./auth";
 import { cleanSpeech, decideNextTurn, isOptOut, openingLine, summariseCall, type Action } from "./brain";
 import { missingSecrets, store, type Env } from "./env";
 import { toE164 } from "./phone";
@@ -225,11 +225,12 @@ async function api(req: Request, env: Env, ctx: ExecutionContext, url: URL): Pro
     // Prepare the opening line in Boo's voice while the phone rings.
     ctx.waitUntil(prepareAudio(env, `${id}-open`, id, openingLine(call)).catch(() => undefined));
     try {
+      const key = await callKey(env, id);
       const started = await startCall(env, {
         to: phone,
-        answerUrl: `${origin}/twilio/voice?c=${id}`,
-        statusUrl: `${origin}/twilio/status?c=${id}`,
-        recordingStatusUrl: `${origin}/twilio/recording?c=${id}`,
+        answerUrl: `${origin}/twilio/voice?c=${id}&k=${key}`,
+        statusUrl: `${origin}/twilio/status?c=${id}&k=${key}`,
+        recordingStatusUrl: `${origin}/twilio/recording?c=${id}&k=${key}`,
         record: !!f.record,
         timeLimitSeconds: Number(env.MAX_CALL_SECONDS) || 300,
       });
@@ -427,17 +428,44 @@ async function twilioWebhook(req: Request, env: Env, ctx: ExecutionContext, url:
   const params: Record<string, string> = {};
   for (const [k, v] of form) if (typeof v === "string") params[k] = v;
 
-  if (!(await validSignature(env.TWILIO_AUTH_TOKEN, req.url, params, req.headers.get("X-Twilio-Signature")))) {
-    console.warn("Rejected Twilio webhook with bad signature", url.pathname);
+  const s = store(env);
+  const id = url.searchParams.get("c") ?? "";
+  const signed = await validSignature(env.TWILIO_AUTH_TOKEN, req.url, params, req.headers.get("X-Twilio-Signature"));
+  const keyed = !!id && url.searchParams.get("k") === (await callKey(env, id));
+  if (!signed && !keyed) {
+    console.warn("Rejected Twilio webhook: bad signature and key", url.pathname);
     return new Response("Invalid signature", { status: 403 });
   }
 
-  const s = store(env);
-  const id = url.searchParams.get("c") ?? "";
   const call = await s.getCall(id);
   if (!call || call.simulation === 1) return url.pathname === "/twilio/voice" || url.pathname === "/twilio/turn" ? twiml(twimlHangUp()) : new Response("ok");
   if (params.CallSid && call.twilio_sid && params.CallSid !== call.twilio_sid) return new Response("Call mismatch", { status: 403 });
-  const turnUrl = `${url.origin}/twilio/turn?c=${id}`;
+  if (!signed && !call.error) {
+    // Accepted via the per-call key, but worth flagging so the operator can fix the token.
+    await s.noteError(id, "Note: Twilio's signature didn't match TWILIO_AUTH_TOKEN — use the PRIMARY Auth Token from the Twilio console home page.");
+  }
+  try {
+    return await handleTwilio(env, ctx, url, call, params);
+  } catch (err) {
+    console.error("Twilio webhook failed", url.pathname, err);
+    await s.noteError(id, `Server error during the call (${url.pathname}): ${(err as Error).message}`);
+    if (url.pathname === "/twilio/voice" || url.pathname === "/twilio/turn") {
+      return twiml(twimlSpeakAndHangUp({ text: TECH_PROBLEM_LINE, voice: env.FALLBACK_VOICE, language: env.SPEECH_LANGUAGE }));
+    }
+    return new Response("ok");
+  }
+}
+
+async function handleTwilio(
+  env: Env,
+  ctx: ExecutionContext,
+  url: URL,
+  call: CallRow,
+  params: Record<string, string>,
+): Promise<Response> {
+  const s = store(env);
+  const id = call.id;
+  const turnUrl = `${url.origin}/twilio/turn?c=${id}&k=${await callKey(env, id)}`;
 
   switch (url.pathname) {
     case "/twilio/voice": {

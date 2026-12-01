@@ -4,7 +4,7 @@ import { timingSafeEqual } from "./twilio";
 const COOKIE = "gt_session";
 const TTL_SECONDS = 7 * 24 * 3600;
 
-async function hmacHex(secret: string, data: string): Promise<string> {
+export async function hmacHex(secret: string, data: string): Promise<string> {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
     "sign",
   ]);
@@ -37,6 +37,11 @@ export async function login(req: Request, env: Env): Promise<Response> {
     { ok: true },
     { headers: { "Set-Cookie": `${COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${TTL_SECONDS}` } },
   );
+}
+
+/** Per-call secret put in the webhook URLs we give Twilio (backup to Twilio's signature). */
+export async function callKey(env: Env, callId: string): Promise<string> {
+  return (await hmacHex(env.SESSION_SECRET || env.TWILIO_AUTH_TOKEN, `twilio:${callId}`)).slice(0, 32);
 }
 
 export function logout(): Response {
