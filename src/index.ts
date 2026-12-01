@@ -13,6 +13,7 @@ import {
   validSignature,
   type Speech,
 } from "./twilio";
+import { conversationTests, systemCheck } from "./selftest";
 import { DASHBOARD_HTML } from "./ui";
 import { fishTts } from "./voice";
 
@@ -129,6 +130,9 @@ async function api(req: Request, env: Env, ctx: ExecutionContext, url: URL): Pro
       model: env.OPENROUTER_MODEL,
     });
   }
+
+  if (path === "/api/selftest" && method === "POST") return Response.json(await systemCheck(env));
+  if (path === "/api/selftest/conversations" && method === "POST") return Response.json(await conversationTests(env));
 
   if (path === "/api/settings" && method === "POST") {
     const b = (await req.json()) as { knowledge?: string; liveCallsEnabled?: boolean };

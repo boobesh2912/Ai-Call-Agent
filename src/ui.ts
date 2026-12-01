@@ -189,6 +189,12 @@ dialog .inner{padding:20px}
 
   <section data-view="settings" class="hidden">
     <div class="card">
+      <h2>System check</h2>
+      <p class="muted">Tests Twilio, OpenRouter and your exact Fish Audio voice with the keys saved in Cloudflare. No phone call is made. Run this first after deploying.</p>
+      <div class="actions" style="margin-top:0"><button id="runCheck" class="btn primary">Run system check</button><button id="runConv" class="btn">Test 7 conversations</button></div>
+      <div id="checkResults"></div>
+    </div>
+    <div class="card">
       <h2>Kill switch</h2>
       <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="liveToggle" style="width:auto"> Real phone calls allowed</label>
       <p class="muted" style="font-size:13px">Untick to block every real call immediately. Test chat still works.</p>
@@ -387,6 +393,22 @@ $("#dncForm").onsubmit = async (e) => {
   try { await api("/api/suppression", {body:{phone:$("#d_phone").value, reason:$("#d_reason").value}}); $("#dncForm").reset(); loadDnc(); }
   catch (err) { alert(err.message); }
 };
+
+// ---- System check ----
+function checkRow(c) {
+  return '<div class="note '+(c.ok ? "ok" : "bad")+'"><b>'+(c.ok ? "✓ " : "✗ ")+esc(c.name)+'</b><br>'+esc(c.detail)
+    +(c.audioUrl ? '<br><audio controls src="'+esc(c.audioUrl)+'" style="width:100%;margin-top:6px"></audio>' : '')
+    +(c.transcript ? '<details style="margin-top:6px"><summary>Transcript</summary>'+c.transcript.map((t) => '<div><b>'+(t.role === "ai" ? "AI Boo" : "Caller")+':</b> '+esc(t.text)+'</div>').join("")+'</details>' : '')+'</div>';
+}
+async function runChecks(path, btn, label) {
+  btn.disabled = true; $("#checkResults").innerHTML = '<p class="muted">'+label+'</p>';
+  try { const r = await api(path, {body:{}}); const pass = r.filter((c) => c.ok).length;
+    $("#checkResults").innerHTML = '<p><b>'+pass+' / '+r.length+' passed</b></p>' + r.map(checkRow).join(""); }
+  catch (e) { $("#checkResults").innerHTML = '<div class="note bad">'+esc(e.message)+'</div>'; }
+  btn.disabled = false;
+}
+$("#runCheck").onclick = () => runChecks("/api/selftest", $("#runCheck"), "Checking Twilio, OpenRouter and Fish Audio… (up to 30 seconds)");
+$("#runConv").onclick = () => runChecks("/api/selftest/conversations", $("#runConv"), "Running 7 practice conversations through the AI… (about 20 seconds)");
 
 // ---- Settings ----
 function renderSettings() {

@@ -88,6 +88,26 @@ Create an API key at <https://fish.audio> (API keys page). The voice ID is alrea
 
 Every push to `main` redeploys automatically.
 
+## Test it (do this first)
+
+Open **Settings → System check**. Nothing here places a phone call.
+
+- **Run system check** tests:
+  - your Twilio login
+  - that your caller number belongs to your account
+  - that India is allowed in Geo Permissions
+  - your list of verified numbers
+  - one OpenRouter reply
+  - a clip in **your exact Fish voice**: press play and it should sound like you
+- **Test 7 conversations** runs practice calls through the real AI and checks that AI Boo:
+  - never quotes a price
+  - ends politely when the person is busy, not interested, or reached a wrong number
+  - always admits it is an AI
+  - states the real source of the number
+  - records a do-not-call request
+
+When everything is ✓, place one real call to your own verified mobile.
+
 ## Using it
 
 1. **Test chat** first. You type what the caller would say, and AI Boo replies using the same AI as a
