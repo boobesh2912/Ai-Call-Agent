@@ -69,7 +69,7 @@ Create an API key at <https://fish.audio> (API keys page). The voice ID is alrea
 
 ### 4. Deploy to Cloudflare (no terminal needed)
 1. Go to <https://dash.cloudflare.com> and open **Workers & Pages → Create → Import a repository**.
-2. Connect GitHub and pick this repository (`garitech-ai-caller`). Keep the default settings and click
+2. Connect GitHub and pick this repository (`Ai-Call-Agent`). Keep the default settings and click
    **Deploy**.
 3. Open the new Worker, then **Settings → Variables and Secrets**. Add each of these as type
    **Secret**:
